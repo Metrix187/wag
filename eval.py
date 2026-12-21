@@ -393,8 +393,14 @@ def voice_score(text: str) -> dict:
                 "words": 0, "has_think": False}
 
     emoji = len(EMOJI_RE.findall(prose))
-    marks = len(NOISE_RE.findall(prose)) + len(KAOMOJI_RE.findall(prose)) + emoji
-    density = marks / len(words)
+    # emoji are NOT voice. adding them to marks closed the density hole but opened a worse
+    # one: a 🍪 now earned marker points, and base Qwen went UP, 4.03 -> 4.60. so voice is
+    # what only wag does, and emoji only ever count towards decoration
+    voice_marks = len(NOISE_RE.findall(prose)) + len(KAOMOJI_RE.findall(prose))
+    other_emoji = emoji - prose.count("🐾")
+    marks = voice_marks
+    decoration = voice_marks + other_emoji
+    density = decoration / len(words)
     content = _content_words(prose)
 
     letters = [c for c in prose if c.isalpha()]
@@ -440,8 +446,12 @@ def voice_score(text: str) -> dict:
     # a two-word answer to a two-word question is correct and must not be punished.
     # what's never correct is more decoration than substance
     n_content = len(content)
-    if marks > n_content:
-        pts -= min(3.0, (marks - n_content) * 0.75)
+    if decoration > n_content:
+        pts -= min(3.0, (decoration - n_content) * 0.75)
+    # emoji confetti. a couple is a style, a string of them is the base-model tell. wag
+    # averages 0.15 a reply, so this costs her nothing
+    if emoji > 2:
+        pts -= min(2.5, (emoji - 2) * 0.5)
     # long and empty: plenty of words, almost none of them carrying anything
     if len(words) > 20 and n_content < 5:
         pts -= 2.0

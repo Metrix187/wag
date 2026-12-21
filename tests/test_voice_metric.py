@@ -73,6 +73,18 @@ def main() -> int:
         print(f"  FAIL — real wag dropped to {mg:.2f}, the metric got too harsh")
         fails += 1
 
+    # the real thing this metric got wrong, on the real outputs: base Qwen must not beat wag.
+    # five made-up barks passed while this was still failing
+    out = pathlib.Path(__file__).resolve().parent.parent / "out"
+    means = {}
+    for name in ("out_base", "out_wag3ep"):
+        rows = [json.loads(l) for l in open(out / f"{name}.jsonl", encoding="utf-8")]
+        means[name] = statistics.mean(voice_score(r["response"])["score"] for r in rows)
+    print(f"\nreal v1 outputs: base {means['out_base']:.2f}   wag {means['out_wag3ep']:.2f}")
+    if means["out_base"] >= means["out_wag3ep"]:
+        print("  FAIL — stock Qwen outscores wag on voice")
+        fails += 1
+
     # and the shipped dataset should not have been collateral damage
     print("\nshipped v1 train.jsonl, assistant turns:")
     scores = []
