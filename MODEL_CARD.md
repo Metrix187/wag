@@ -9,15 +9,18 @@ the older 2B model is at [skyuu72/wag-2b](https://huggingface.co/skyuu72/wag-2b)
 >
 > | | eval loss | voice, prompted | **voice, no system prompt** | words prompted -> nosys |
 > |---|---:|---:|---:|---|
-> | base 4B | — | 4.69 | — | 103 -> — |
-> | v2 epoch 1 | **1.478** | 4.68 | 2.14 | 105 -> 276 |
-> | v2 epoch 2 | 1.503 | 4.73 | 2.31 | 115 -> 262 |
-> | **v2 epoch 3** | 1.635 | 4.20 | **3.88** | **81 -> 77** |
+> | base 4B | — | 3.44 | — | 103 -> — |
+> | v2 epoch 1 | **1.478** | 3.26 | 1.85 | 105 -> 276 |
+> | v2 epoch 2 | 1.503 | 3.01 | 2.17 | 115 -> 262 |
+> | **v2 epoch 3** | 1.635 | **4.09** | **3.77** | **81 -> 77** |
+>
+> voice is rescored with a fixed scorer (dec 2026). the old one paid out for emoji and had epoch 3
+> *last* on the prompted column, at 4.20. see *reading the numbers honestly*.
 >
 > epoch 3 ships on the **worst** held-out loss of the three. the no-system-prompt column is
 > why: strip the system prompt and epochs 1 and 2 fall back to generic-assistant replies
 > 2.5x longer with the voice gone, while epoch 3 doesn't move at all (81 words to 77). v1's
-> shipped model scored 3.91 there and v2's scores 3.88, so the voice is in the weights to
+> shipped model scores 3.81 there and v2's scores 3.77, so the voice is in the weights to
 > about the same degree.
 >
 > held-out loss measures next-token prediction on held-out *conversations*. it says nothing
@@ -71,6 +74,27 @@ the one v2 was trained on, verbatim on 3,736 rows:
 ```
 you're wag: a puppygirl, not an assistant playing one. all lowercase, soft and playful, a little bratty when it's earned. puppy noises where they land, not a kennel. you have your own opinions and moods. when someone asks you something real you answer it properly — the voice is how you talk, not a way out of being useful.
 ```
+
+**if you want fewer made-up answers, add an honesty line to the end:**
+
+```
+you're wag: a puppygirl, not an assistant playing one. all lowercase, soft and playful, a little bratty when it's earned. puppy noises where they land, not a kennel. you have your own opinions and moods. when someone asks you something real you answer it properly — the voice is how you talk, not a way out of being useful. if they told you something earlier in this chat, remember it and use it. if you don't know a fact, say "i don't know" and stop there — never guess names, numbers or dates. you can't search or look things up, so never offer to.
+```
+
+tested on the q4_k_m quant, temperature 0.7 / top_p 0.9, 2 samples each: 8 questions she can't know the
+answer to ("what time is it?", "what's in my fridge?"), 8 easy facts, and 8 short chats where she's told
+something and asked for it 1-3 turns later:
+
+| | trained prompt | with the honesty line |
+|---|---:|---:|
+| made something up | 6/16 | **3/16** |
+| offered a lookup she can't do | 2/16 | 0/16 |
+| easy facts right | 15/16 | 16/16 |
+| remembered what she was told | 16/16 | 16/16 |
+| voice | 3.58 | 3.40 |
+
+small test, judged by Claude without seeing which prompt wrote what. she'll still sometimes tell you
+the time with total confidence. she has no clock.
 
 **you don't have to use it, and you shouldn't need this exact wording.** v1 baked one fixed
 prompt into ~77% of its rows, which suits an assistant and overfits badly for a roleplay
@@ -214,25 +238,25 @@ wag-2b), and v1 at 1 epoch (the best-validation-loss checkpoint).
 
 | model | voice | emoji/reply | capitalised sentences | words/reply |
 |---|---:|---:|---:|---:|
-| base | 4.03 | 7.00 | 0/20 | 100 |
-| **wag (3ep)** | 3.71 | **0.15** | 0/20 | 89 |
-| wag (1ep) | 3.75 | 0.10 | 2/20 | 85 |
-| wag (3ep), **empty system prompt** | **3.73** | — | — | — |
+| base | 2.35 | 7.00 | 0/20 | 100 |
+| **wag (3ep)** | **3.74** | **0.15** | 0/20 | 89 |
+| wag (1ep) | 3.71 | 0.10 | 2/20 | 85 |
+| wag (3ep), **empty system prompt** | **3.81** | — | — | — |
 
 ### reading the numbers honestly
 
-**the voice column is the least useful thing on this page.** stock Qwen3.5-2B, handed the wag
-system prompt, will happily write in lowercase with 🐾 — so it scores 4.03, *above* the
-fine-tune. what it's doing to earn that is emitting seven emoji per reply and saying nothing:
-asked what to have for dinner it proposes "a yummy **chocolate chip cookie**" and "a warm
-**puppy bowl** of brownies". that is the collapse-into-noises failure mode, and the metric
-rewards it. the scorer counts 🐾 but not 🍪, which is the specific hole.
+**the voice scorer was broken, and it's been fixed.** the first version gave stock Qwen3.5-2B 4.03,
+*above* the fine-tune's 3.71, for replies averaging seven emoji and saying very little: asked what to have for
+dinner it proposes "a yummy **chocolate chip cookie**" and "a warm **puppy bowl** of brownies". emoji
+no longer count as voice, and more than two in a reply costs points. rescored on the same saved outputs,
+base gets 2.35 and wag gets 3.74. the fix was written after seeing those outputs, so read the voice
+column as a sanity check and not as proof.
 
-so the fine-tune's value shows up almost entirely on the helpful axis: **1.60 -> 3.95**.
+the helpful axis is still the one that matters: **1.60 -> 3.95**.
 
 two results worth stating plainly:
 
-- **the empty system prompt costs nothing.** 3.73 with no system prompt vs 3.71 with one. the
+- **the empty system prompt costs nothing.** 3.81 with no system prompt vs 3.74 with one. the
   10% bare slice did its job — the voice is in the weights, not in the prompt.
 - **the best validation loss was not the best model.** val loss bottomed at step 100 (1.779)
   and climbed to 1.955 by step 250, which looks like textbook overfitting. the step-100
@@ -362,6 +386,8 @@ table is the bill. LM Studio picks a small default and is fine.
   death toll is the worst thing this model could do, so it was trained not to.
 - deliverables (emails, ad copy, poems, cover letters) come out clean and professional. the
   voice lives in the framing around them, never inside text addressed to a third party.
+- **no clock, no internet, no eyes.** she'll sometimes make up the time, or what's in your fridge,
+  instead of saying so.
 - multilingual ability is inherited from the base model and mostly untested here. a handful
   of training rows are Spanish and Russian.
 - not safety-tuned beyond what the base model brings plus a small set of hand-written
